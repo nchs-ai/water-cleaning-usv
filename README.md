@@ -1,16 +1,25 @@
 # Zero-Waste Intelligent Water-Quality Cruising Cleaning Boat
 
-An open-source, low-cost autonomous surface vehicle (USV) for cleaning floating
-garbage and monitoring water quality in small and medium-sized calm water bodies —
-campus ponds, community lakes, park water features, and urban canals.
+Archived project. A low-cost autonomous surface vehicle (USV) prototype for
+cleaning floating garbage and monitoring water quality in small and medium-sized
+calm water bodies — campus ponds, community lakes, park water features, and urban
+canals. Developed for a student science-and-technology competition (the National
+Middle-School Students' Water Science & Technology Invention Contest).
 
-The project targets scenarios where commercial cleaning USVs are too large and
-too expensive (typically ¥100k–300k). The whole prototype is built from
-open-source hardware and consumer-grade sensors for a bill of materials of about
-**¥2,000**.
+The project is experimental. This repository preserves the firmware, web
+dashboard, hardware files, and research materials of the prototype. It targets
+scenarios where commercial cleaning USVs are too large and too expensive
+(typically ¥100k–300k); the whole prototype is built from off-the-shelf hardware
+and consumer-grade sensors for a bill of materials of about **¥2,000**.
 
-> This repository was originally a student science-competition project. All
-> documents are written in Chinese; English translations live alongside the code
+> **This is not a free/open-source project.** No use, copying, modification,
+> distribution, or secondary development of the source code, assets, or documents
+> is permitted without prior written permission from the rights holder. See
+> [LICENSE](LICENSE).
+>
+> **本项目不是自由项目。** 未经权利人书面许可，禁止使用源码、复制、修改、分发或进行二次开发。详见 [LICENSE](LICENSE)。
+
+> All documents are written in Chinese; English summaries live alongside the code
 > and in this README. See [`docs/`](docs/) for the full research report.
 
 ## Highlights
@@ -22,7 +31,7 @@ open-source hardware and consumer-grade sensors for a bill of materials of about
   (hazardous vs. recyclable) without training a custom model.
 - **Remote telemetry & control** — the boat publishes telemetry over MQTT to
   DFRobot Easy IoT; a React dashboard visualizes state and sends commands.
-- **Reproducible & affordable** — full BOM, firmware, and dashboard included; ~¥2,000 total.
+- **Documented prototype** — full BOM, firmware, and dashboard included; ~¥2,000 total.
 
 ## Repository layout
 
@@ -32,7 +41,7 @@ open-source hardware and consumer-grade sensors for a bill of materials of about
 | [`dashboard/`](dashboard/) | React + TypeScript + Vite web dashboard for live telemetry, water-quality charts, and remote commands. Includes an offline demo mode. |
 | [`hardware/`](hardware/) | Bill of materials and the hull laser-cutting file. |
 | [`docs/`](docs/) | Research report, module design docs, survey instrument and (simulated) data, figures, and the scripts that generate them. |
-| [`_private/`](_private/) | **Not part of the public project.** Competition submissions, personal media, installers, third-party repos, and old drafts. Excluded from git — see below. |
+| [`_private/`](_private/) | **Not included in the repository.** Competition submissions, personal media, installers, third-party repos, and old drafts. Excluded from git — see below. |
 
 ## System architecture
 
@@ -109,11 +118,17 @@ Never commit real tokens. `.env.local` and the `_private/` directory are gitigno
 
 ## License
 
-Released under the [MIT License](LICENSE). The research documents under `docs/`
-are the authors' own work; third-party reference materials are **not** included in
-the public repository.
+Copyright © 2026 **Nanchang High School（南昌中学）**. All rights reserved —
+**this repository is not open source**. The materials are
+provided for archival reference only. No use, copying, modification, distribution,
+redistribution, commercial or non-commercial use, deployment, or secondary
+development is permitted without prior written permission from the rights holder.
+See [LICENSE](LICENSE) for the full terms (English and 中文).
+
+The research documents under `docs/` are the authors' own work; third-party
+reference materials are **not** included in this repository.
 
 ## Acknowledgements
 
 Built on the [DFRobot](https://www.dfrobot.com) Gravity ecosystem, UNIHIKER,
-and HuskyLens.
+and HuskyLens. These third-party platforms retain their own respective licenses.

@@ -22,6 +22,8 @@
  *   "water_quality"    — 水质等级变化
  *   "report"           — CK 查询应答
  *   "reconnected"      — 网络重连成功
+ *   "vision_error"     — 视觉模块连续通信失败，设备已停机
+ *   "collection_timeout" — 收集状态超时，设备已停机
  */
 
 #include <MPython.h>
@@ -29,6 +31,7 @@
 #include <IOBOX_Motor.h>
 #include <DFRobot_Servo.h>
 #include <DFRobot_HuskyLens.h>
+#include <atomic>
 
 // ==================== 常量 ====================
 
@@ -60,11 +63,11 @@
 #define S_COLLECT       2
 
 // 命令
-#define C_NONE          0
-#define C_QUERY         1
-#define C_START         2
-#define C_STOP          3
-#define C_RESET         4
+#define C_NONE          0x00
+#define C_QUERY         0x01
+#define C_START         0x02
+#define C_STOP          0x04
+#define C_RESET         0x08
 
 // 水质
 #define WQ_VPOOR        0
@@ -84,6 +87,14 @@
 #define NET_MQTT_TIMEOUT 5000UL
 #define NET_RETRY_GAP    3000UL
 
+// 防抖与故障保护
+#define WQ_CONFIRM_SAMPLES    3
+#define VISION_CONFIRM_FRAMES 3
+#define VISION_CLEAR_FRAMES   3
+#define VISION_FAIL_LIMIT     5
+#define VISION_REARM_GAP      1500UL
+#define COLLECT_TIMEOUT       15000UL
+
 // ==================== MQTT ====================
 // Replace the placeholders below with your own credentials before flashing.
 // topics[0]  — Easy IoT topic identifier of your device
@@ -101,17 +112,27 @@ const char* MQTT_DEVID = "YOUR_DEVICE_ID";
 const char* MQTT_PASS  = "YOUR_IOT_PWD";
 
 // ==================== 全局 ====================
-volatile uint8_t g_cmd     = C_NONE;
+std::atomic<uint8_t> g_cmdFlags(C_NONE);
 
 uint8_t  g_state           = S_IDLE;
-uint16_t g_cntHaz          = 0;
-uint16_t g_cntRec          = 0;
-uint16_t g_cntAll          = 0;
+uint32_t g_cntHaz          = 0;
+uint32_t g_cntRec          = 0;
 
 int      g_turb            = 0;
+bool     g_turbInit        = false;
 uint8_t  g_collType        = ID_BG;
 uint8_t  g_lastWQ          = WQ_GOOD;
+uint8_t  g_wqCandidate     = WQ_GOOD;
+uint8_t  g_wqCandidateCnt  = 0;
 bool     g_wqInit          = false;
+
+uint8_t  g_visionCandidate = ID_BG;
+uint8_t  g_visionConfirm   = 0;
+uint8_t  g_visionClear     = 0;
+uint8_t  g_visionFail      = 0;
+bool     g_hasCollected    = false;
+unsigned long g_collectStart   = 0;
+unsigned long g_lastCollectEnd = 0;
 
 bool     g_wifiOK          = false;
 bool     g_mqttOK          = false;
@@ -138,11 +159,19 @@ unsigned long upSec() {
     return (millis() - g_boot) / 1000;
 }
 
+uint32_t totalCount() {
+    return g_cntHaz + g_cntRec;
+}
+
 uint8_t turbToWQ(int t) {
     if (t <= TH_VBAD) return WQ_VPOOR;
     if (t <= TH_BAD)  return WQ_POOR;
     if (t <= TH_FAIR) return WQ_FAIR;
     return WQ_GOOD;
+}
+
+uint8_t currentWQ() {
+    return g_wqInit ? g_lastWQ : turbToWQ(g_turb);
 }
 
 const char* wqStr(uint8_t w) {
@@ -185,39 +214,50 @@ void actCollect() {
 void enterState(uint8_t newState, const char* event, uint8_t cls = ID_BG);
 
 void enterState(uint8_t newState, const char* event, uint8_t cls) {
+    if (newState > S_COLLECT) {
+        newState = S_IDLE;
+        event = "invalid_state";
+        cls = ID_BG;
+    }
+
     g_state = newState;
 
     switch (newState) {
         case S_IDLE:    actIdle();    break;
         case S_CRUISE:  actCruise();  break;
         case S_COLLECT: actCollect(); break;
+        default:        actIdle();    break;
     }
 
     if (!myIot.connected()) return;
 
-    g_cntAll = g_cntHaz + g_cntRec;
+    const uint32_t total = totalCount();
 
     if (cls != ID_BG) {
         char buf[256];
         snprintf(buf, sizeof(buf),
             "{\"type\":\"%s\",\"state\":\"%s\",\"class\":\"%s\","
             "\"turbidity\":%d,\"waterQuality\":\"%s\","
-            "\"hazardous\":%u,\"recyclable\":%u,\"total\":%u,\"uptime\":%lu}",
+            "\"hazardous\":%lu,\"recyclable\":%lu,\"total\":%lu,\"uptime\":%lu}",
             event, stStr(newState),
             (cls == ID_HAZ) ? "hazardous" : "recyclable",
-            g_turb, wqStr(turbToWQ(g_turb)),
-            g_cntHaz, g_cntRec, g_cntAll, upSec());
-        myIot.publish(topic_0, buf);
+            g_turb, wqStr(currentWQ()),
+            static_cast<unsigned long>(g_cntHaz),
+            static_cast<unsigned long>(g_cntRec),
+            static_cast<unsigned long>(total), upSec());
+        myIot.publish(topics[0], buf);
     } else {
         char buf[256];
         snprintf(buf, sizeof(buf),
             "{\"type\":\"%s\",\"state\":\"%s\","
             "\"turbidity\":%d,\"waterQuality\":\"%s\","
-            "\"hazardous\":%u,\"recyclable\":%u,\"total\":%u,\"uptime\":%lu}",
+            "\"hazardous\":%lu,\"recyclable\":%lu,\"total\":%lu,\"uptime\":%lu}",
             event, stStr(newState),
-            g_turb, wqStr(turbToWQ(g_turb)),
-            g_cntHaz, g_cntRec, g_cntAll, upSec());
-        myIot.publish(topic_0, buf);
+            g_turb, wqStr(currentWQ()),
+            static_cast<unsigned long>(g_cntHaz),
+            static_cast<unsigned long>(g_cntRec),
+            static_cast<unsigned long>(total), upSec());
+        myIot.publish(topics[0], buf);
     }
 }
 
@@ -226,17 +266,19 @@ void enterState(uint8_t newState, const char* event, uint8_t cls) {
 void pubReport() {
     if (!myIot.connected()) return;
 
-    g_cntAll = g_cntHaz + g_cntRec;
+    const uint32_t total = totalCount();
 
     char buf[256];
     snprintf(buf, sizeof(buf),
         "{\"type\":\"report\",\"state\":\"%s\","
         "\"turbidity\":%d,\"waterQuality\":\"%s\","
-        "\"hazardous\":%u,\"recyclable\":%u,\"total\":%u,"
+        "\"hazardous\":%lu,\"recyclable\":%lu,\"total\":%lu,"
         "\"uptime\":%lu,\"rssi\":%d}",
-        stStr(g_state), g_turb, wqStr(turbToWQ(g_turb)),
-        g_cntHaz, g_cntRec, g_cntAll, upSec(), WiFi.RSSI());
-    myIot.publish(topic_0, buf);
+        stStr(g_state), g_turb, wqStr(currentWQ()),
+        static_cast<unsigned long>(g_cntHaz),
+        static_cast<unsigned long>(g_cntRec),
+        static_cast<unsigned long>(total), upSec(), WiFi.RSSI());
+    myIot.publish(topics[0], buf);
 }
 
 void pubWQ(uint8_t oldW, uint8_t newW) {
@@ -250,37 +292,69 @@ void pubWQ(uint8_t oldW, uint8_t newW) {
         stStr(g_state), wqStr(oldW), wqStr(newW),
         (newW < oldW) ? "deteriorating" : "improving",
         g_turb, upSec());
-    myIot.publish(topic_0, buf);
+    myIot.publish(topics[0], buf);
 }
 
 void pubConnEvent(const char* type) {
     if (!myIot.connected()) return;
 
-    g_cntAll = g_cntHaz + g_cntRec;
+    const uint32_t total = totalCount();
 
     char buf[256];
     snprintf(buf, sizeof(buf),
         "{\"type\":\"%s\",\"state\":\"%s\","
         "\"turbidity\":%d,\"waterQuality\":\"%s\","
-        "\"hazardous\":%u,\"recyclable\":%u,\"total\":%u,\"uptime\":%lu}",
+        "\"hazardous\":%lu,\"recyclable\":%lu,\"total\":%lu,\"uptime\":%lu}",
         type, stStr(g_state),
-        g_turb, wqStr(turbToWQ(g_turb)),
-        g_cntHaz, g_cntRec, g_cntAll, upSec());
-    myIot.publish(topic_0, buf);
+        g_turb, wqStr(currentWQ()),
+        static_cast<unsigned long>(g_cntHaz),
+        static_cast<unsigned long>(g_cntRec),
+        static_cast<unsigned long>(total), upSec());
+    myIot.publish(topics[0], buf);
 }
 
 // ==================== 传感器 ====================
 
 void readSensor() {
-    g_turb = analogRead(P1);
+    const int raw = analogRead(P1);
+
+    // 简单低通滤波，降低 ADC 抖动对水质等级的影响。
+    if (!g_turbInit) {
+        g_turb = raw;
+        g_turbInit = true;
+    } else {
+        g_turb = (g_turb * 3 + raw) / 4;
+    }
 
     uint8_t wq = turbToWQ(g_turb);
     if (!g_wqInit) {
         g_lastWQ = wq;
+        g_wqCandidate = wq;
+        g_wqCandidateCnt = 0;
         g_wqInit = true;
-    } else if (wq != g_lastWQ) {
+        return;
+    }
+
+    if (wq == g_lastWQ) {
+        g_wqCandidate = wq;
+        g_wqCandidateCnt = 0;
+        return;
+    }
+
+    if (wq != g_wqCandidate) {
+        g_wqCandidate = wq;
+        g_wqCandidateCnt = 1;
+        return;
+    }
+
+    if (g_wqCandidateCnt < WQ_CONFIRM_SAMPLES) {
+        g_wqCandidateCnt++;
+    }
+
+    if (g_wqCandidateCnt >= WQ_CONFIRM_SAMPLES) {
         uint8_t old = g_lastWQ;
         g_lastWQ = wq;
+        g_wqCandidateCnt = 0;
 
         if (wq < old) {
             if (wq == WQ_VPOOR) {
@@ -306,33 +380,43 @@ void updateLED() {
             rgb.write(-1, 0xFF00FF);
             return;
 
-        case S_CRUISE:
-            if (g_turb <= TH_VBAD) {
+        case S_CRUISE: {
+            const uint8_t wq = currentWQ();
+            if (wq == WQ_VPOOR) {
                 rgb.write(-1, 0xFF0000);
-            } else if (g_turb <= TH_BAD) {
+            } else if (wq == WQ_POOR) {
                 rgb.write(-1, 0xFF8C00);
-            } else if (g_turb <= TH_FAIR) {
+            } else if (wq == WQ_FAIR) {
                 rgb.write(-1, 0xFFFF00);
             } else {
                 rgb.write(-1, 0x00FF00);
             }
             return;
+        }
     }
 }
 
 // ==================== 屏幕 ====================
 
 void updateScreen() {
-    g_cntAll = g_cntHaz + g_cntRec;
+    const uint32_t total = totalCount();
+    char line[40];
 
     display.setCursorLine(1);
-    display.printLine(String("[") + stStr(g_state) + "] T:" + g_turb + "   ");
+    snprintf(line, sizeof(line), "[%s] T:%d   ", stStr(g_state), g_turb);
+    display.printLine(line);
 
     display.setCursorLine(2);
-    display.printLine(String("H:") + g_cntHaz + " R:" + g_cntRec + " A:" + g_cntAll + "   ");
+    snprintf(line, sizeof(line), "H:%lu R:%lu A:%lu   ",
+        static_cast<unsigned long>(g_cntHaz),
+        static_cast<unsigned long>(g_cntRec),
+        static_cast<unsigned long>(total));
+    display.printLine(line);
 
     display.setCursorLine(3);
-    display.printLine(String("WQ:") + wqStr(turbToWQ(g_turb)) + " " + upSec() + "s   ");
+    snprintf(line, sizeof(line), "WQ:%s %lus   ",
+        wqStr(currentWQ()), upSec());
+    display.printLine(line);
 
     display.setCursorLine(4);
     switch (g_state) {
@@ -357,30 +441,92 @@ void updateScreen() {
 // ==================== 视觉 ====================
 
 void doVision() {
-    husky.request();
+    const unsigned long now = millis();
+
+    if (!husky.request()) {
+        if (g_visionFail < VISION_FAIL_LIMIT) {
+            g_visionFail++;
+        }
+
+        // 连续视觉通信失败时停止设备，避免失去识别能力后继续巡航。
+        if (g_visionFail >= VISION_FAIL_LIMIT && g_state != S_IDLE) {
+            g_collType = ID_BG;
+            g_visionCandidate = ID_BG;
+            g_visionConfirm = 0;
+            g_visionClear = 0;
+            enterState(S_IDLE, "vision_error");
+        }
+        return;
+    }
+
+    g_visionFail = 0;
 
     bool haz = husky.isAppear(ID_HAZ, HUSKYLENSResultBlock);
     bool rec = husky.isAppear(ID_REC, HUSKYLENSResultBlock);
-    bool bg  = husky.isAppear(ID_BG,  HUSKYLENSResultBlock);
 
     switch (g_state) {
-        case S_CRUISE:
-            if (haz || rec) {
-                g_collType = haz ? ID_HAZ : ID_REC;
-                if (haz) {
+        case S_CRUISE: {
+            if (g_hasCollected && now - g_lastCollectEnd < VISION_REARM_GAP) {
+                g_visionCandidate = ID_BG;
+                g_visionConfirm = 0;
+                break;
+            }
+
+            const uint8_t detected = haz ? ID_HAZ : (rec ? ID_REC : ID_BG);
+            if (detected == ID_BG) {
+                g_visionCandidate = ID_BG;
+                g_visionConfirm = 0;
+                break;
+            }
+
+            if (detected != g_visionCandidate) {
+                g_visionCandidate = detected;
+                g_visionConfirm = 1;
+                break;
+            }
+
+            if (g_visionConfirm < VISION_CONFIRM_FRAMES) {
+                g_visionConfirm++;
+            }
+
+            if (g_visionConfirm >= VISION_CONFIRM_FRAMES) {
+                g_collType = detected;
+                if (detected == ID_HAZ) {
                     g_cntHaz++;
                 } else {
                     g_cntRec++;
                 }
+
+                g_collectStart = now;
+                g_visionCandidate = ID_BG;
+                g_visionConfirm = 0;
+                g_visionClear = 0;
                 enterState(S_COLLECT, "garbage_detected", g_collType);
             }
             break;
+        }
 
         case S_COLLECT:
-            if (bg && !haz && !rec) {
+            if (!haz && !rec) {
+                if (g_visionClear < VISION_CLEAR_FRAMES) {
+                    g_visionClear++;
+                }
+            } else {
+                g_visionClear = 0;
+            }
+
+            if (g_visionClear >= VISION_CLEAR_FRAMES) {
                 uint8_t was = g_collType;
                 g_collType = ID_BG;
+                g_visionClear = 0;
+                g_lastCollectEnd = now;
+                g_hasCollected = true;
                 enterState(S_CRUISE, "cruising_resumed", was);
+            } else if (now - g_collectStart >= COLLECT_TIMEOUT) {
+                // 长时间无法确认垃圾离开时停机，等待人工检查或重新启动。
+                g_collType = ID_BG;
+                g_visionClear = 0;
+                enterState(S_IDLE, "collection_timeout");
             }
             break;
     }
@@ -389,41 +535,44 @@ void doVision() {
 // ==================== 命令处理 ====================
 
 void doCmd() {
-    uint8_t c = g_cmd;
-    if (c == C_NONE) return;
+    const uint8_t pending = g_cmdFlags.exchange(C_NONE, std::memory_order_acq_rel);
+    if (pending == C_NONE) return;
 
-    g_cmd = C_NONE;
-
-    switch (c) {
-        case C_QUERY:
-            pubReport();
-            break;
-
-        case C_START:
-            if (g_state != S_IDLE) break;
+    // STOP 优先级最高；同一周期同时收到 START 和 STOP 时保持停机。
+    if (pending & C_STOP) {
+        if (g_state != S_IDLE) {
             g_collType = ID_BG;
-            enterState(S_CRUISE, "started");
-            break;
-
-        case C_STOP:
-            if (g_state == S_IDLE) break;
-            g_collType = ID_BG;
+            g_visionCandidate = ID_BG;
+            g_visionConfirm = 0;
+            g_visionClear = 0;
             enterState(S_IDLE, "stopped");
-            break;
+        }
+    } else if (pending & C_START) {
+        if (g_state == S_IDLE) {
+            g_collType = ID_BG;
+            g_visionCandidate = ID_BG;
+            g_visionConfirm = 0;
+            g_visionClear = 0;
+            g_visionFail = 0;
+            enterState(S_CRUISE, "started");
+        }
+    }
 
-        case C_RESET:
-            g_cntHaz = 0;
-            g_cntRec = 0;
-            g_cntAll = 0;
-            if (myIot.connected()) {
-                char buf[200];
-                snprintf(buf, sizeof(buf),
-                    "{\"type\":\"counters_reset\",\"state\":\"%s\","
-                    "\"hazardous\":0,\"recyclable\":0,\"total\":0,\"uptime\":%lu}",
-                    stStr(g_state), upSec());
-                myIot.publish(topic_0, buf);
-            }
-            break;
+    if (pending & C_RESET) {
+        g_cntHaz = 0;
+        g_cntRec = 0;
+        if (myIot.connected()) {
+            char buf[200];
+            snprintf(buf, sizeof(buf),
+                "{\"type\":\"counters_reset\",\"state\":\"%s\","
+                "\"hazardous\":0,\"recyclable\":0,\"total\":0,\"uptime\":%lu}",
+                stStr(g_state), upSec());
+            myIot.publish(topics[0], buf);
+        }
+    }
+
+    if (pending & C_QUERY) {
+        pubReport();
     }
 }
 
@@ -544,31 +693,27 @@ void netTick() {
 // ==================== 回调 ====================
 
 void onCK() {
-    g_cmd = C_QUERY;
+    g_cmdFlags.fetch_or(C_QUERY, std::memory_order_relaxed);
 }
 
 void onSTART() {
-    g_cmd = C_START;
+    g_cmdFlags.fetch_or(C_START, std::memory_order_relaxed);
 }
 
 void onSTOP() {
-    g_cmd = C_STOP;
+    g_cmdFlags.fetch_or(C_STOP, std::memory_order_relaxed);
 }
 
 void onRESET() {
-    g_cmd = C_RESET;
+    g_cmdFlags.fetch_or(C_RESET, std::memory_order_relaxed);
 }
 
 void onBtnA() {
-    if (g_state == S_IDLE) {
-        g_cmd = C_START;
-    }
+    g_cmdFlags.fetch_or(C_START, std::memory_order_relaxed);
 }
 
 void onBtnB() {
-    if (g_state != S_IDLE) {
-        g_cmd = C_STOP;
-    }
+    g_cmdFlags.fetch_or(C_STOP, std::memory_order_relaxed);
 }
 
 // ==================== SETUP ====================
@@ -577,21 +722,22 @@ void setup() {
     mPython.begin();
     g_boot = millis();
 
-    myIot.setMqttCallback(topic_0, "CK",    onCK);
-    myIot.setMqttCallback(topic_0, "START", onSTART);
-    myIot.setMqttCallback(topic_0, "STOP",  onSTOP);
-    myIot.setMqttCallback(topic_0, "RESET", onRESET);
+    // 先将执行器置于安全状态，再初始化可能阻塞的外设。
+    mot.motorStop(mot.M1);
 
     svo.attach(P8);
     svo.angle(ANG_DOWN);
+
+    myIot.setMqttCallback(topics[0], "CK",    onCK);
+    myIot.setMqttCallback(topics[0], "START", onSTART);
+    myIot.setMqttCallback(topics[0], "STOP",  onSTOP);
+    myIot.setMqttCallback(topics[0], "RESET", onRESET);
 
     buttonA.setPressedCallback(onBtnA);
     buttonB.setPressedCallback(onBtnB);
 
     husky.beginI2CUntilSuccess();
     husky.writeAlgorithm(ALGORITHM_OBJECT_CLASSIFICATION);
-
-    mot.motorStop(mot.M1);
 
     actIdle();
     initNet();
@@ -600,9 +746,16 @@ void setup() {
 // ==================== LOOP ====================
 
 void loop() {
-    unsigned long now = millis();
+    // 先处理 STOP 等控制命令，避免在同一轮视觉处理中继续动作。
+    doCmd();
 
     netTick();
+
+    // 网络库可能消耗一定时间，因此在其后重新获取当前时间。
+    unsigned long now = millis();
+
+    // MQTT 回调可能在网络处理期间产生新命令。
+    doCmd();
 
     if (now - g_tS >= T_SENSOR) {
         g_tS = now;
@@ -620,6 +773,5 @@ void loop() {
         doVision();
     }
 
-    doCmd();
     yield();
 }
