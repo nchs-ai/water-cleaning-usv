@@ -1,0 +1,40 @@
+
+flowchart TB
+    subgraph L1[数据平台层]
+        A1[Web端可视化界面]
+        A2[历史数据存储]
+        A3[远程状态监控]
+    end
+
+    subgraph L2[决策控制层]
+        B1[行空板 K10 主控]
+        B2[状态机调度]
+        B3[运动学解算]
+    end
+
+    subgraph L3[感知采集层]
+        C1[多参数水质传感器<br/>浊度/DO/TDS/ORP]
+        C2[AI视觉模块<br/>目标检测]
+        C3[GNSS定位模块]
+    end
+
+    subgraph L4[物理执行层]
+        D1[直流减速推进电机]
+        D2[转向控制舵机]
+        D3[舱门开合舵机]
+    end
+
+    C1 -->|数据| B1
+    C2 -->|环境信息| B1
+    C3 -->|定位信息| B1
+    B1 -->|控制指令| D1
+    B1 -->|控制指令| D2
+    B1 -->|控制指令| D3
+    B1 -->|上云| A1
+    B1 -->|存储| A2
+    B1 -->|远程状态| A3
+
+    style L1 fill:#DCEAF7,stroke:#4C78A8,stroke-width:1.5px
+    style L2 fill:#E5F3E4,stroke:#54A24B,stroke-width:1.5px
+    style L3 fill:#FBF3D5,stroke:#F58518,stroke-width:1.5px
+    style L4 fill:#F8DFDF,stroke:#E45756,stroke-width:1.5px

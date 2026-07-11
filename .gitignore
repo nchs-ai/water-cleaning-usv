@@ -1,0 +1,27 @@
+# Private materials — never published or committed
+_private/
+
+# Dependencies & build output
+node_modules/
+dist/
+
+# Local env files (real credentials live here)
+.env
+.env.*
+!.env.example
+
+# Network captures (contain session tokens)
+*.har
+
+# Python
+__pycache__/
+*.pyc
+
+# Tooling caches & logs
+.vite/
+*.log
+
+# OS / editor cruft
+Thumbs.db
+.DS_Store
+~$*

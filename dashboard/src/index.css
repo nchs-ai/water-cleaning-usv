@@ -1,0 +1,142 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ocean-50: #f0f9ff;
+  --color-ocean-100: #e0f2fe;
+  --color-ocean-200: #bae6fd;
+  --color-ocean-300: #7dd3fc;
+  --color-ocean-400: #38bdf8;
+  --color-ocean-500: #0ea5e9;
+  --color-ocean-600: #0284c7;
+  --color-ocean-700: #0369a1;
+  --color-ocean-800: #075985;
+  --color-ocean-900: #0c4a6e;
+  --color-ocean-950: #082f49;
+}
+
+@keyframes wave {
+  0%, 100% { transform: translateX(0) translateY(0); }
+  25% { transform: translateX(-5px) translateY(-3px); }
+  50% { transform: translateX(0) translateY(-5px); }
+  75% { transform: translateX(5px) translateY(-3px); }
+}
+
+@keyframes pulse-glow {
+  0%, 100% { box-shadow: 0 0 5px rgba(14, 165, 233, 0.3); }
+  50% { box-shadow: 0 0 20px rgba(14, 165, 233, 0.6); }
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+@keyframes ripple {
+  0% { transform: scale(0.8); opacity: 1; }
+  100% { transform: scale(2.4); opacity: 0; }
+}
+
+@keyframes slideIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes scan {
+  0% { top: 0%; opacity: 0; }
+  10% { opacity: 1; }
+  90% { opacity: 1; }
+  100% { top: 100%; opacity: 0; }
+}
+
+@keyframes glow-breathe {
+  0%, 100% { opacity: 0.3; transform: scale(1); }
+  50% { opacity: 0.7; transform: scale(1.05); }
+}
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  10%, 30%, 50%, 70%, 90% { transform: translateX(-3px); }
+  20%, 40%, 60%, 80% { transform: translateX(3px); }
+}
+
+@keyframes slideInRight {
+  from { opacity: 0; transform: translateX(60px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes slideOutRight {
+  from { opacity: 1; transform: translateX(0); }
+  to { opacity: 0; transform: translateX(60px); }
+}
+
+@keyframes radar {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes sweep {
+  0% { transform: translateX(0) skewX(-20deg); opacity: 0; }
+  15% { opacity: 0.1; }
+  45% { opacity: 0.35; }
+  100% { transform: translateX(180px) skewX(-20deg); opacity: 0; }
+}
+
+@keyframes boat-drift {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  30% { transform: translateY(-2px) rotate(-1deg); }
+  70% { transform: translateY(1px) rotate(1deg); }
+}
+
+@keyframes thruster {
+  0%, 100% { transform: translateY(-50%) scale(0.8); opacity: 0.2; }
+  50% { transform: translateY(-50%) scale(1.4); opacity: 0.9; }
+}
+
+@keyframes signal-flicker {
+  0%, 100% { opacity: 1; }
+  25% { opacity: 0.85; }
+  50% { opacity: 0.55; }
+  75% { opacity: 0.9; }
+}
+
+@keyframes status-ping {
+  0% { transform: scale(1); opacity: 0.9; }
+  80% { transform: scale(2.4); opacity: 0; }
+  100% { transform: scale(2.4); opacity: 0; }
+}
+
+.animate-wave { animation: wave 3s ease-in-out infinite; }
+.animate-pulse-glow { animation: pulse-glow 2s ease-in-out infinite; }
+.animate-float { animation: float 3s ease-in-out infinite; }
+.animate-ripple { animation: ripple 1.5s ease-out infinite; }
+.animate-slide-in { animation: slideIn 0.5s ease-out; }
+.animate-shake { animation: shake 0.6s ease-in-out; }
+.animate-glow-breathe { animation: glow-breathe 2s ease-in-out infinite; }
+.animate-radar { animation: radar 3s linear infinite; }
+.animate-sweep { animation: sweep 2.6s ease-in-out infinite; }
+.animate-boat-drift { animation: boat-drift 3.5s ease-in-out infinite; }
+.animate-thruster { animation: thruster 0.7s ease-in-out infinite; }
+.animate-signal-flicker { animation: signal-flicker 1.8s ease-in-out infinite; }
+.animate-status-ping { animation: status-ping 1.6s ease-out infinite; }
+
+body {
+  background: linear-gradient(135deg, #0c1222 0%, #0a192f 30%, #0c2340 60%, #0a1628 100%);
+  min-height: 100vh;
+  font-family: 'Inter', 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(255,255,255,0.03);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.3);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.5);
+}

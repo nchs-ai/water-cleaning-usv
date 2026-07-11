@@ -1,0 +1,17 @@
+
+flowchart TD
+    A([系统启动]) --> B([系统自检])
+    B --> C([航点巡航与水质采样])
+    C --> D{发现目标垃圾？}
+    D -- 是 --> E([接近并控制舱门打捞])
+    E --> C
+    D -- 否 --> F{满载或低电量？}
+    F -- 否 --> C
+    F -- 是 --> G([自动返航])
+    G --> H([卸载/充电])
+
+    classDef action fill:#FDE3C8,stroke:#F58518,stroke-width:2px,color:#1f2937;
+    classDef decision fill:#DCEAF7,stroke:#4C78A8,stroke-width:2px,color:#1f2937;
+
+    class A,B,C,E,G,H action;
+    class D,F decision;
